@@ -1,0 +1,119 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=21mm]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,tabularx,array}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\definecolor{hint}{HTML}{536479}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\title{\vspace{-1.2cm}\textbf{Reducing Autoregressive Forecast Error in a Radiatively Cooling Gas Layer}}
+\author{Egor Burmistrov, Aleksei Rukavishnikov, Yuri Maslov, Ekaterina Golovatenko\\\small Team 17 \enspace / \enspace Machine learning for physical simulation}
+\date{SAPFIR AI Intensive --- Research Paper}
+\begin{document}
+\maketitle
+\begin{abstract}
+Can Flow Matching improve a gas forecast after the decoder has already learned from its own predictions? We tested a frozen Spatial JEPA predictor with a five-step decoder and a learned latent correction on a turbulent radiative layer from The Well. We measured 50-step forecasts on a $32\times96$ grid across six cooling conditions and three training seeds. Adding Flow Matching reduced mean trajectory RMSE from 0.765 to 0.686, a further 10.2\% improvement. Relative to the original world model, the combined system reduced RMSE by 40.2\%, increased PSNR by 5.63 dB and reduced the normalized mass-balance error by 65.5\%. Its mean RMSE was 27.7\% lower than that of a spatial-mean forecast and 4.3\% lower than that of persistence.
+\end{abstract}
+
+\section{Introduction}
+In a mixing layer, much of the gas may change slowly while the boundary between the layers moves. Repeating the last observation can therefore be competitive across the full domain. An aggregate score can hide improvements where the density changes sharply.
+
+Our question is how much latent correction adds when a decoder already trains on its own predictions. We hypothesize that correcting the predicted representation before decoding lowers mean 50-step RMSE further. To isolate this effect, we compare the same five-step decoder with and without correction and evaluate both against two forecasts that require no world model.
+
+\section{Related Work}
+\begin{tabularx}{\linewidth}{@{}p{.25\linewidth}XX@{}}
+\toprule Study & Relevant idea & Connection to our study \\
+\midrule
+Brandstetter et al. [1] & Training on model-generated states addresses rollout drift. & We train through five steps while fixing the predictor weights.\\[3pt]
+Assran et al. [2] & A joint-embedding architecture predicts hidden representations. & We use a physical-field checkpoint and correct its latent output.\\[3pt]
+Lipman et al. [3] & Flow Matching learns a velocity field along probability paths. & Our target is the error of a predicted latent state.\\[3pt]
+Lippe et al. [4] & Iterative refinement improves long neural PDE forecasts. & We measure gains separately over steep density gradients.\\[3pt]
+Ohana et al. [5] & The Well provides standardized simulation datasets. & We study one small subset across six cooling conditions.\\
+\bottomrule
+\end{tabularx}
+
+\section{Data / Research Materials}
+We used 18 simulations from \href{https://huggingface.co/datasets/polymathic-ai/turbulent_radiative_layer_2D}{The Well, turbulent radiative layer 2D} [5]. Nine training and three validation trajectories covered cooling times 0.10, 0.32 and 1.00. The six test trajectories included these values and 0.03, 0.18 and 3.16, one trajectory per condition. We averaged $4\times4$ blocks of the $128\times384$ fields and verified the resulting test arrays against the stored inputs. We standardized density, pressure and both velocity components using the supplied channel statistics. No observation noise was added.
+
+
+\newpage
+\section{Methodology}
+\subsection{Proposed approach}
+A frozen Spatial JEPA predicts a latent state $z$ from the current field $x$. A decoder $h$ maps $(x,z)$ to the next four fields. In the single-step control (S1), the previous field is always observed during training. In the five-step variant (M5), predictions feed back into the decoder and gradients pass through all five steps.
+
+For each of nine training trajectories we collected two 50-step rollouts, yielding 900 correction targets. With target encoder $E$ and residual scale $s$, we fit a conditional velocity $v$ along a straight path [3],
+\[
+r=(E(x_{\mathrm{next}})-z)/s,\qquad q_t=(1-t)\epsilon+tr,\qquad v_{\mathrm{target}}=r-\epsilon .
+\]
+The network receives $q_t$, $t$, pooled current fields, the normalized predicted latent and log cooling time. The velocity loss includes penalties for mass imbalance and negative density or pressure after decoding. We integrate four Euler steps from a Gaussian draw and its negative ($\sigma=0.15$), average the two outputs and rescale the correction before decoding. This randomness is internal to the flow.
+
+\subsection{Use of AI}
+\textbf{AI as part of the research method.} The predictor supplies spatial features. The decoder and flow learn the next field and its latent correction, respectively. We evaluate them against simulation targets.
+
+\textbf{Generative AI as a research tool.} Codex assisted with experimental code, execution, analysis and drafting. Checks included recomputing metrics from saved predictions, verifying interface masks, repeating inference on a test case and recalculating the reported reductions from paired records.
+
+\section{Experimental Setup}
+\subsection{Baselines and comparisons}
+We use two deterministic controls without a world model (WM). Persistence repeats frame 50. The spatial-mean control fills every cell at all 50 steps with the corresponding channel mean of frame 50. It discards spatial structure. S1 and M5 use matched initial decoder weights and targets. We compare M5 with and without latent Flow Matching (FM).
+\subsection{Metrics and evaluation criteria}
+We take the square root of the mean squared standardized error over 50 frames, four channels and the selected cells of each trajectory. We average these RMSEs equally across conditions and seeds. Lower is better. The interface mask selects the top 25\% of cells by reference density gradient magnitude in each frame. It is used only for scoring. We also report mean channel PSNR in dB, $20\log_{10}(R/\mathrm{RMSE}_c)$ with channel range $R$ fixed from training, and the mean absolute mass residual including boundary flux, normalized by 34.847.
+
+\begin{center}
+\includegraphics[width=.483\linewidth]{end.png}\hfill\includegraphics[width=.483\linewidth]{front.png}
+\par\smallskip
+\begin{minipage}{\linewidth}\small
+\textbf{Figure 1.} Reference density at frame 100 for cooling time 0.32 (left). Warmer colors indicate denser gas. The same field with the interface retained in color (right) illustrates the local metric. Adapted from The Well [5] under \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0} by pooling and masking.
+\end{minipage}
+\end{center}
+\subsection{Experimental or analysis protocol}
+We used PyTorch on CPU with seeds 42, 123 and 2026. Each decoder received 150 AdamW updates (four five-step windows, initial rate 0.0005). We trained the flow for 500 updates (batch size eight, initial rate 0.002). Validation RMSE selected the correction scale from $\{0.1,0.25,0.5,1\}$. From frame 50 we forecast frames 51--100 without later observations.
+\newpage
+\setlength{\parskip}{1.5pt}\section{Results}
+\begin{center}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule Method & Full RMSE $\downarrow$ & Interface RMSE $\downarrow$ & PSNR (dB) $\uparrow$ & Mass error $\downarrow$\\
+\midrule
+Spatial mean & 0.949 & 1.120 & 25.08 & 0.000009\\
+Persistence & 0.717 & 1.128 & 27.86 & 0.00087\\
+Original WM & $1.148\pm0.129$ & 1.209 & 21.93 & 0.02142\\
+One step (S1) & $1.109\pm0.084$ & 1.184 & 22.31 & 0.02080\\
+Five steps (M5) & $0.765\pm0.068$ & 1.029 & 26.37 & 0.00940\\
+M5 + latent FM & $\mathbf{0.686}\pm0.040$ & \textbf{0.964} & 27.56 & 0.00738\\
+\bottomrule
+\end{tabular*}
+\end{center}
+\textbf{Table 1.} Means over six conditions on the $32\times96$ grid. For learned models we average over three seeds and report the sample standard deviation of seed means for full RMSE.
+
+\textbf{Supporting evidence.} M5 reduced RMSE by 31.0\% relative to S1. Adding FM reduced it by a further 10.2\%. Compared with the original WM, the combined model reduced RMSE by 40.2\% and mass error by 65.5\%, and raised PSNR by 5.63 dB. Against the spatial mean, it gained 2.47 dB and reduced RMSE by 27.7\%, winning all 18 condition--seed comparisons on RMSE. Against persistence it won 12 of 18, with 4.3\% lower mean RMSE globally and 14.5\% lower interface RMSE.
+
+\textbf{Hypothesis assessment.} Both stages improved mean trajectory RMSE on the tested grid.
+
+\section{Discussion}
+A uniform field preserves mean density while erasing the interface. Its small mass residual illustrates why mass balance alone cannot establish forecast accuracy. Persistence had slightly higher mean PSNR than M5 + FM. PSNR averages log errors per channel, whereas full RMSE pools squared errors before taking the square root.
+
+\section{Limitations and Ethics}
+The test trajectories were reused from an earlier study. Three seeds measure training variability on the same six cases.  The mean gain did not extend to the last frame (0.928 versus 0.806 for persistence) or direct transfer to the native grid. A density gradient is only a proxy for mixing. The data are simulations without personal information. Physical penalties do not guarantee conservation or safety in operational use.
+
+\section{Conclusion and Future Work}
+Latent Flow Matching improved the five-step decoder on mean trajectory RMSE. We plan to extend the physical model to a wider range of cooling regimes and develop a multiscale architecture. With several initial conditions per regime, we will test whether a reproducible relationship emerges between cooling time and the growth of the mixing layer.
+
+\section{References and Reproducibility}
+\small
+\textbf{References}\par
+[1] J. Brandstetter, D. Worrall and M. Welling (2022). Message Passing Neural PDE Solvers. \href{https://arxiv.org/abs/2202.03376}{arXiv:2202.03376}.
+
+[2] M. Assran et al. (2023). Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture. \href{https://arxiv.org/abs/2301.08243}{arXiv:2301.08243}.
+
+[3] Y. Lipman et al. (2023). Flow Matching for Generative Modeling. \href{https://arxiv.org/abs/2210.02747}{arXiv:2210.02747}.
+
+[4] P. Lippe et al. (2023). PDE-Refiner: Achieving Accurate Long Rollouts with Neural PDE Solvers. \href{https://arxiv.org/abs/2308.05732}{arXiv:2308.05732}.
+
+[5] R. Ohana et al. (2024). The Well: a Large-Scale Collection of Diverse Physics Simulations for Machine Learning. \href{https://arxiv.org/abs/2412.00568}{arXiv:2412.00568}.
+
+\medskip\textbf{Reproducibility materials}\par
+We used \href{https://huggingface.co/Vikhrmodels/the-well-diffusion}{Vikhrmodels/the-well-diffusion} (\texttt{jepa\_ep0099.pt}) and flow seed 941. In the \href{https://huggingface.co/datasets/polymathic-ai/turbulent_radiative_layer_2D/tree/2ee7756575ff6f90981d0308cbcb6a2ab5995bdc}{pinned The Well dataset}, use training indices 0--2 and index 0 in each validation and test file. The team project uses \texttt{Dynamics/verify.py} to check predictions. The files \texttt{Comparison.csv} and \texttt{mean.py} record the per-case metrics and the spatial-mean evaluation procedure.
+\end{document}
