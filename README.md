@@ -18,18 +18,10 @@ Latent flow matching reduced mean trajectory RMSE by 10.2% relative to M5. At st
 
 ![Forecast error across horizons](diagnosis.png)
 
-## Reproduce the sprint snapshot
+## Exploring the experiments
 
-The repository root contains the final Dynamics source and summary results. Download **GasSprint-v1.0.zip** from [Releases](../../releases) for the prepared tensors, checkpoints, per-seed runs and earlier experiments. Check the download against [archive.sha256](archive.sha256). Extract into a fresh directory, then run in a Python virtual environment from the extracted Dynamics folder.
+The repository root contains the final Dynamics source, metrics and submission materials. The [release assets](https://github.com/ekaterinagolowatenko/GasSprint/releases) include the multi-stage source snapshot. Start with Dynamics/RESULTS.md and open GasStudy/report.html offline to explore earlier experiments.
 
-~~~sh
-cd Dynamics
-python -m pip install -r requirements.txt
-python verify.py
-python stats.py full
-python chart.py
-~~~
-
-See [Dynamics.md](Dynamics.md) for retraining instructions. SHA256.txt refers to the extracted Dynamics folder. The archive also includes GasSprint, GasSprint-Team, GasStudy, the earlier heat experiments and SAPFIR submission materials. GasStudy/report.html opens offline.
+The Git tree excludes model weights and tensor datasets. Running verify.py or retraining requires the original inputs and checkpoints described in [Dynamics.md](Dynamics.md). SHA256.txt lists the full Dynamics experiment files, including local artifacts. The release page gives checksums for its downloadable assets.
 
 Data originate from [The Well, turbulent radiative layer](https://huggingface.co/datasets/polymathic-ai/turbulent_radiative_layer_2D). See the [upstream model card](MODEL_CARD.md) and [accompanying license](LICENSE-APACHE.txt).
